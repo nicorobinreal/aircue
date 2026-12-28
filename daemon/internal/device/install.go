@@ -12,6 +12,9 @@ import (
 // Install signs the airswipe app with the Apple account of this computer and installs it, and the
 // developer disk image if that is missing. It uses the cable if the phone is on it.
 func (d *Device) Install(ctx context.Context, s signer, connect connector, newProfile bool, emit func(Event)) error {
+	if d.info.ExternalProfile != "" {
+		return fault.New(fault.NotConfigured, "external signing is enabled", "install the signed IPA yourself or unset AIRSWIPE_EXTERNAL_IPA and restart the service")
+	}
 	select {
 	case d.op <- struct{}{}:
 	case <-ctx.Done():

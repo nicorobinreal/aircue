@@ -105,3 +105,48 @@ func TestKnownSigned(t *testing.T) {
 		}
 	}
 }
+
+type externalPhone struct {
+	signedPhone
+	profiles []phone.Profile
+}
+
+func (p *externalPhone) Profiles(context.Context) ([]phone.Profile, error) { return p.profiles, nil }
+
+func TestExternalSigning(t *testing.T) {
+	for _, c := range []struct {
+		name, appID, profile, device string
+		pin                          int
+		valid                        bool
+	}{
+		{"exact", "TEAM.org.example.runner", "profile", "phone", 5, true},
+		{"wildcard", "TEAM.*", "profile", "phone", 5, true},
+		{"prefix", "TEAM.org.example.*", "profile", "phone", 5, true},
+		{"different app", "TEAM.org.other.*", "profile", "phone", 5, false},
+		{"different profile", "TEAM.*", "other", "phone", 5, false},
+		{"different device", "TEAM.*", "profile", "other", 5, false},
+		{"older app", "TEAM.*", "profile", "phone", 4, false},
+		{"missing app", "TEAM.*", "profile", "phone", 0, false},
+		{"expired", "TEAM.*", "profile", "phone", 5, false},
+		{"wrong IPA", "TEAM.*", "profile", "phone", 5, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := registry.Device{UDID: "phone", WDABundleID: "org.example.runner", ExternalProfile: "profile", ExternalPin: 5}
+			profile := phone.Profile{UUID: c.profile, ProvisionedDevices: []string{c.device}, ExpirationDate: time.Now().Add(30 * 24 * time.Hour)}
+			profile.Entitlements.AppID = c.appID
+			if c.name == "expired" {
+				profile.ExpirationDate = time.Now().Add(-time.Hour)
+			}
+			if c.name == "wrong IPA" {
+				d.ExternalPin = 4
+			}
+			p := &externalPhone{profiles: []phone.Profile{profile}}
+			p.pins = map[string]int{d.WDABundleID: c.pin}
+			s := &fitSigner{}
+			_, skip, err := prepareSigned(t.Context(), p, s, d, func(string) { t.Fatal("cached external app") })
+			if (err == nil) != c.valid || skip != c.valid || s.signed || p.did != "" {
+				t.Fatalf("skip=%v error=%v signed=%v installed=%q", skip, err, s.signed, p.did)
+			}
+		})
+	}
+}

@@ -191,7 +191,7 @@ func (l *phoneLink) PrepareWDA(ctx context.Context) (string, bool, error) {
 
 func (l *phoneLink) KnownWDA() (int, bool) {
 	pin, err := l.signer.Pin()
-	return pin, err == nil && l.dev.WDABundleID != "" && knownSigned(l.reg.Installed(l.dev), l.dev.WDABundleID, pin)
+	return pin, l.dev.ExternalProfile == "" && err == nil && l.dev.WDABundleID != "" && knownSigned(l.reg.Installed(l.dev), l.dev.WDABundleID, pin)
 }
 
 func (l *phoneLink) WatchApps(ctx context.Context) (appWatch, error) {

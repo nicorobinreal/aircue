@@ -48,6 +48,9 @@ func (l *phoneLink) Inspect(ctx context.Context) Inspection {
 		var pins map[string]int
 		if pins, i.AppErr = l.AirswipePins(ctx); i.AppErr == nil {
 			i.Pin, i.AppErr = pins[l.dev.WDABundleID], refuseNewer(pins, i.Ours)
+			if i.AppErr == nil && l.dev.ExternalProfile != "" {
+				i.AppErr = checkExternal(ctx, l, l.dev, i.Ours, pins)
+			}
 		}
 	}
 	var owner *phone.Owner
@@ -61,7 +64,7 @@ func (l *phoneLink) Inspect(ctx context.Context) Inspection {
 // Doctor checks everything that up needs. It changes nothing on the phone.
 func (d *Device) Doctor(ctx context.Context) []Check {
 	if !d.info.Remote() {
-		return []Check{{Name: "remote", Status: "ok", Detail: "off: the phone only has the app"}, signingCheck(d.reg)}
+		return []Check{{Name: "remote", Status: "ok", Detail: "off: the phone only has the app"}, d.signingStatus()}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
@@ -91,7 +94,7 @@ func (d *Device) Doctor(ctx context.Context) []Check {
 			return err
 		})
 		if err != nil {
-			return append(checks, failed("connection", err), signingCheck(d.reg))
+			return append(checks, failed("connection", err), d.signingStatus())
 		}
 		defer l.Close()
 		checks = append(checks, Check{Name: "connection", Status: "ok", Detail: fmt.Sprintf("%d ms", time.Since(start).Milliseconds())})
@@ -143,7 +146,7 @@ func (d *Device) Doctor(ctx context.Context) []Check {
 	case i.Pin != i.Ours:
 		app.Detail += fmt.Sprintf("; the next start installs version %d", i.Ours)
 	}
-	return append(checks, app, signingCheck(d.reg))
+	return append(checks, app, d.signingStatus())
 }
 
 func tailscaleChecks(ctx context.Context, info registry.Device) []Check {
@@ -181,4 +184,11 @@ func signingCheck(reg registry.Registry) Check {
 		c.Status, c.Detail, c.Code = "fail", what+" expired on "+first.Format(time.DateOnly), fault.SignatureExpired
 	}
 	return c
+}
+
+func (d *Device) signingStatus() Check {
+	if d.info.ExternalProfile != "" {
+		return Check{Name: "signing", Status: "ok", Detail: "externally managed, no automatic renewal"}
+	}
+	return signingCheck(d.reg)
 }
