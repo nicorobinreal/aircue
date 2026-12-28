@@ -33,3 +33,18 @@ curl --unix-socket $S -X POST http://x/v1/devices/<name>/up
 curl --unix-socket $S http://x/d/<name>/screenshot
 curl --unix-socket $S -X POST http://x/v1/devices/<name>/down
 ```
+
+### Already installed a development-signed Airswipe app?
+
+For a dedicated service, set `AIRSWIPE_EXTERNAL_IPA` in the service environment
+to the absolute path of the trusted signed IPA you installed. Restart the
+service. Keep that file private and available. This overrides the bundle ID
+for **all phones on this service**. Use it only if they share that IPA and
+profile. Pairing, remote linking and Developer Mode are still required.
+
+Each new session checks the installed AirswipePin against the IPA and this
+release, and checks the profile UUID, device, app identifier and renewal
+window on the phone. These are metadata checks. iOS verifies the signature.
+No Apple login is needed for this step. Install and renew externally, replace
+the file and restart the service after updates. Unset the variable and
+restart to return to managed signing.

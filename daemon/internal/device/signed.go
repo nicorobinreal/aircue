@@ -3,6 +3,7 @@ package device
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,6 +49,12 @@ func prepareSigned(ctx context.Context, l appPhone, s signer, dev registry.Devic
 		return detail, skipped, nil
 	}
 	onPhone := pins[dev.WDABundleID] == pin
+	if dev.ExternalProfile != "" {
+		if err := checkExternal(ctx, l, dev, pin, pins); err != nil {
+			return "", false, err
+		}
+		return version + ", externally signed", true, nil
+	}
 	var fit apple.Fit
 	if onPhone {
 		// Another computer may have renewed it, so ask the phone.
@@ -103,4 +110,29 @@ func knownSigned(note, bundleID string, pin int) bool {
 	rest, ok := strings.CutPrefix(note, fmt.Sprintf("%s %d ", bundleID, pin))
 	until, err := time.Parse(time.RFC3339, rest)
 	return ok && err == nil && apple.StillGood(until)
+}
+
+// checkExternal only reads the phone. iOS still checks the signature at launch.
+func checkExternal(ctx context.Context, l appPhone, dev registry.Device, pin int, pins map[string]int) error {
+	if dev.ExternalPin != pin || pins[dev.WDABundleID] != pin {
+		return fault.New(fault.VersionMismatch, "the external IPA, installed app and service must have the same AirswipePin", "install this version externally and point AIRSWIPE_EXTERNAL_IPA at that signed file")
+	}
+	profiles, err := l.Profiles(ctx)
+	if err != nil {
+		return err
+	}
+	for _, p := range profiles {
+		if p.UUID != dev.ExternalProfile || !slices.Contains(p.ProvisionedDevices, dev.UDID) || !apple.StillGood(p.ExpirationDate) {
+			continue
+		}
+		team, id, ok := strings.Cut(p.Entitlements.AppID, ".")
+		if !ok || team == "" {
+			continue
+		}
+		prefix, wild := strings.CutSuffix(id, "*")
+		if id == dev.WDABundleID || (wild && (prefix == "" || strings.HasSuffix(prefix, ".")) && strings.HasPrefix(dev.WDABundleID, prefix)) {
+			return nil
+		}
+	}
+	return fault.New(fault.NotConfigured, "no matching external profile with enough time left on the phone", "renew and install externally, then update AIRSWIPE_EXTERNAL_IPA")
 }

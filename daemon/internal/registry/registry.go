@@ -13,16 +13,19 @@ import (
 	"github.com/nicorobinreal/airswipe/daemon/internal/apple"
 	"github.com/nicorobinreal/airswipe/daemon/internal/fault"
 	"github.com/nicorobinreal/airswipe/daemon/internal/files"
+	"github.com/nicorobinreal/airswipe/daemon/internal/phone"
 )
 
 // Device is devices/<udid>.json.
 type Device struct {
-	UDID        string `json:"udid"`
-	Alias       string `json:"alias,omitempty"`
-	TailscaleID string `json:"tailscale_id,omitempty"` // stable; the IP can change
-	IP          string `json:"ip,omitempty"`           // last known Tailscale IP; "" without remote access
-	Port        int    `json:"port"`                   // pairing port
-	WDABundleID string `json:"-"`                      // of the airswipe app; "" before `airswipe login`
+	UDID            string `json:"udid"`
+	Alias           string `json:"alias,omitempty"`
+	TailscaleID     string `json:"tailscale_id,omitempty"` // stable; the IP can change
+	IP              string `json:"ip,omitempty"`           // last known Tailscale IP; "" without remote access
+	Port            int    `json:"port"`                   // pairing port
+	WDABundleID     string `json:"-"`
+	ExternalProfile string `json:"-"` // UUID from the operator's externally signed IPA
+	ExternalPin     int    `json:"-"`
 }
 
 // Remote reports whether this computer can control the phone over Tailscale. Otherwise the
@@ -62,13 +65,24 @@ func (r Registry) List() ([]Device, error) {
 		return nil, err
 	}
 	bundleID := apple.BundleID(r.Dir)
+	var external phone.SignedApp
+	if path := os.Getenv("AIRSWIPE_EXTERNAL_IPA"); path != "" {
+		external, err = phone.ReadSignedApp(path)
+		if err != nil {
+			return nil, fmt.Errorf("AIRSWIPE_EXTERNAL_IPA: %w", err)
+		}
+		if external.Pin <= 0 || external.Profile == "" || external.BundleID == "" {
+			return nil, errors.New("AIRSWIPE_EXTERNAL_IPA needs a signed app with a bundle ID, AirswipePin and profile UUID")
+		}
+		bundleID = external.BundleID
+	}
 	devices := []Device{}
 	for _, f := range files {
 		raw, err := os.ReadFile(f)
 		if err != nil {
 			return nil, err
 		}
-		d := Device{Port: PairingPort, WDABundleID: bundleID}
+		d := Device{Port: PairingPort, WDABundleID: bundleID, ExternalProfile: external.Profile, ExternalPin: external.Pin}
 		if err := json.Unmarshal(raw, &d); err != nil {
 			return nil, fmt.Errorf("%s: %w", f, err)
 		}
