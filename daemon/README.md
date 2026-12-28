@@ -2,6 +2,7 @@
 
 Run `../go-ios/setup.sh` once, then `go test ./...`.
 
+- [USB pairing timeout fallback](cmd/importpair/README.md) for source builds
 - `internal/phone`: tunnel to the phone and the lock between computers
 - `internal/wda`: start WDA and send it requests
 - `internal/device`: one controller per phone: start, stop, idle release, and the checks on every
